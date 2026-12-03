@@ -35,15 +35,14 @@ locals {
 
 # 2. The role your workflows on the main branch assume.
 #
-# 🎯 CHALLENGE (Module 2): this trust policy accepts a token from ANY branch,
-#    tag or pull request in your repository. Lock it down to the main branch only.
+# Only tokens from the main branch can assume this role.
 module "github_actions_role" {
   source            = "../modules/github-oidc-role"
   name              = "GitHubActionsRole"
   description       = "Assumed by GitHub Actions in ${var.github_org}/${var.github_repo}"
   oidc_provider_arn = local.oidc_provider_arn
   github            = local.github
-  subjects          = ["*"]
+  subjects          = ["ref:refs/heads/main"]
 }
 
 # The role can't change anything itself. It can only use the app's Terraform state
@@ -55,8 +54,8 @@ resource "aws_iam_role_policy" "github_actions_role" {
     Version = "2012-10-17"
     Statement = [
       { Sid = "AssumeTerraformDeployRole", Effect = "Allow", Action = "sts:AssumeRole", Resource = local.deploy_role_arn },
-      { Sid = "ListAppState", Effect = "Allow", Action = "s3:ListBucket", Resource = local.state_bucket_arn,
-      Condition = { StringLike = { "s3:prefix" = ["app/*", "env:/*"] } } },
+      # No s3:prefix condition: HeadObject sends no prefix, so a condition makes S3 return 403 instead of 404 for a missing state file.
+      { Sid = "ListAppState", Effect = "Allow", Action = "s3:ListBucket", Resource = local.state_bucket_arn },
       { Sid = "UseAppState", Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource = "${local.state_bucket_arn}/app/*" },
     ]
   })
@@ -80,8 +79,8 @@ resource "aws_iam_role_policy" "pull_request_role" {
     Version = "2012-10-17"
     Statement = [
       { Sid = "AssumeTerraformPlanRole", Effect = "Allow", Action = "sts:AssumeRole", Resource = local.plan_role_arn },
-      { Sid = "ListDevState", Effect = "Allow", Action = "s3:ListBucket", Resource = local.state_bucket_arn,
-      Condition = { StringLike = { "s3:prefix" = ["app/dev/*", "env:/*"] } } },
+      # No s3:prefix condition: see ListAppState above.
+      { Sid = "ListDevState", Effect = "Allow", Action = "s3:ListBucket", Resource = local.state_bucket_arn },
       { Sid = "ReadDevState", Effect = "Allow", Action = "s3:GetObject", Resource = "${local.state_bucket_arn}/app/dev/terraform.tfstate" },
     ]
   })
